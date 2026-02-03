@@ -26,10 +26,14 @@ routine checkServletInterfaceCreation(java::ConcreteClassifier javaInterface) {
 						// If the HttpServlet element has no members,
 						// we assume that it is a synthetic element from the trivial recovery.
 						createServletHierarchyWithoutJavaElements(cc)
+						connectInterfacesByInheritance(javaInterface, cc)
 					} else {
-						createServletHierarchyWithJavaElements(cc as Class)
+						// HttpServlet is an abstract class. Thus, if it is a super type of the current classifier,
+						// the current classifier must be a class, which extends at least another class (HttpServlet or another class).
+						val superClass = (javaInterface as Class).extends.target as Class
+						createServletHierarchyWithJavaElements(superClass)
+						connectInterfacesByInheritance(javaInterface, superClass)
 					}
-					connectInterfacesByInheritance(javaInterface, cc)
 					return
 				}
 			}
