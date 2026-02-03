@@ -52,6 +52,7 @@ routine createOrFindRequiredRoleForImport(java::Import importSt, java::ConcreteC
 				|| opInterfaceCom.get !== containingCom
 				|| importSt.classifier.annotationInstances.findFirst[it.annotation.name.equals("FeignClient")] !== null
 				) && !opInterface.entityName.equals("HttpServlet")
+				&& !opInterface.entityName.equals("AbstractCRUDEndpoint")
 			) {
 				var reqRole = findRequiredRole(containingCom, opInterface)
 				if (reqRole !== null) {
