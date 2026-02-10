@@ -23,6 +23,7 @@ class FileLayout {
 	static final String imFileName = "InstrumentationModel.imm";
 	static final String javaDirName = "java";
 	static final String commitsFileName = ".commits";
+	static final String runningFileName = ".running";
 	Path rootPath;
 	Path modelDirPath;
 	Path vsumPath;
@@ -40,6 +41,7 @@ class FileLayout {
 	URI imURI;
 	Path javaPath;
 	Path commitsPath;
+	Path runningPath;
 	
 	new(Path rootDir) {
 		rootPath = rootDir;
@@ -61,5 +63,6 @@ class FileLayout {
 		imURI = URI.createFileURI(imPath.toString());
 		javaPath = modelDirPath.resolve(javaDirName);
 		commitsPath = modelDirPath.resolve(commitsFileName);
+		runningPath = modelDirPath.resolve(runningFileName);
 	}
 }

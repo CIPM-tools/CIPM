@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -84,6 +85,10 @@ public class CommitIntegrationController {
 	 */
 	public boolean propagateChanges(String oldCommit, String newCommit, boolean storeInstrumentedModel)
 			throws IOException, GitAPIException {
+		if (Files.exists(this.facade.getFileLayout().getRunningPath())) {
+			throw new IllegalStateException("An incomplete previous run was detected. Aborting.");
+		}
+		
 		var parent = this.facade.getFileLayout().getCommitsPath().toAbsolutePath().getParent();
 		if (Files.notExists(parent)) {
 			if (oldCommit != null) {
@@ -100,6 +105,8 @@ public class CommitIntegrationController {
 				+ oldCommit + " - " + newCommit + " != " + previousCommits[0] + " - "
 				+ (previousCommits.length == 1 ? "" : previousCommits[1]) + ").");
 		}
+		
+		Files.writeString(this.facade.getFileLayout().getRunningPath(), newCommit, StandardOpenOption.CREATE);
 		
 		long overallTimer = System.currentTimeMillis();
 		instrumentedModel = null;
@@ -121,13 +128,6 @@ public class CommitIntegrationController {
 				.setChangePropagationTime(fineTimer);
 		
 		if (result) {
-			
-			try (BufferedWriter writer = Files.newBufferedWriter(this.facade.getFileLayout().getCommitsPath())) {
-				if (oldCommit != null) {
-					writer.write(oldCommit + "\n");
-				}
-				writer.write(newCommit + "\n");
-			}
 			@SuppressWarnings("restriction")
 			ExternalCallEmptyTargetFiller filler = new ExternalCallEmptyTargetFiller(
 					facade.getVSUM().getCorrespondenceModel(),
@@ -162,6 +162,15 @@ public class CommitIntegrationController {
 		}
 		overallTimer = System.currentTimeMillis() - overallTimer;
 		EvaluationDataContainer.getGlobalContainer().getExecutionTimes().setOverallTime(overallTimer);
+		
+		try (BufferedWriter writer = Files.newBufferedWriter(this.facade.getFileLayout().getCommitsPath())) {
+			Files.delete(this.facade.getFileLayout().getRunningPath());
+			if (oldCommit != null) {
+				writer.write(oldCommit + "\n");
+			}
+			writer.write(newCommit + "\n");
+		}
+		
 		return result;
 	}
 
