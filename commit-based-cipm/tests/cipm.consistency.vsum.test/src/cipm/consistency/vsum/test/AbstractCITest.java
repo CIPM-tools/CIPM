@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.function.Consumer;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.log4j.ConsoleAppender;
@@ -15,7 +14,6 @@ import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.apache.log4j.PatternLayout;
 import org.eclipse.emf.ecore.resource.Resource;
-import org.eclipse.jgit.api.Git;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -35,6 +33,7 @@ public abstract class AbstractCITest {
 	private final String evaluationResultFileNamePrefix = "eval_";
 	protected CommitIntegrationController controller;
 	protected boolean copyConfigurations = true;
+	protected BackupRepository backupRepo;
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -59,6 +58,9 @@ public abstract class AbstractCITest {
 		controller = new CommitIntegrationController(Paths.get(getTestPath()), getRepositoryPath(),
 				Paths.get(getSettingsPath()), getJavaPCMSpecification());
 		copyConfigurations();
+		
+		var rootPath = this.controller.getVSUMFacade().getFileLayout().getRootPath();
+		backupRepo = new BackupRepository(rootPath.resolveSibling(rootPath.getFileName().toString() + "-git"));
 	}
 	
 	private void copyConfigurations() {
@@ -118,8 +120,8 @@ public abstract class AbstractCITest {
 				.resolve(this.evaluationResultFileNamePrefix + ".json");
 			EvaluationDataContainerReaderWriter.write(evalResult, resultFile);
 			LOGGER.debug("Copying the propagated state.");
-			updateBackupRepository(this.controller.getVSUMFacade().getFileLayout().getRootPath(),
-				"Changes: " + oldCommit + " to " + newCommit + " (" + num + ")", (gitDir) -> {
+			backupRepo.updateBackupRepository(
+				backupRepo.getPropagationCommitMessage(oldCommit, newCommit, num), (gitDir) -> {
 					try {
 						FileUtils.copyDirectory(this.controller.getVSUMFacade().getFileLayout().getModelDirPath().toFile(), gitDir.toFile());
 					} catch (IOException e) {
@@ -179,7 +181,7 @@ public abstract class AbstractCITest {
 				this.controller.getVSUMFacade().getVSUM().getCorrespondenceModel());
 		EvaluationDataContainerReaderWriter.write(evalResult, evalResultFile);
 		
-		updateBackupRepository(this.controller.getVSUMFacade().getFileLayout().getRootPath(),
+		backupRepo.updateBackupRepository(
 			"Updated evaluation for: " + oldCommit + " to " + newCommit, (Path gitDir) -> {
 				try {
 					FileUtils.copyFileToDirectory(evalResultFile.toFile(), gitDir.toFile());
@@ -190,22 +192,6 @@ public abstract class AbstractCITest {
 		);
 		
 		LOGGER.debug("Finished the evaluation.");
-	}
-	
-	private void updateBackupRepository(Path root, String commitMessage, Consumer<Path> repositoryUpdater) throws Exception {
-		Path copyContainer = root.resolveSibling(root.getFileName().toString() + "-git");
-		Path copyGitDir = copyContainer.resolve(".git");
-		Git copy;
-		if (Files.notExists(copyGitDir)) {
-			copy = Git.init().setDirectory(copyContainer.toFile()).call();
-		} else {
-			copy = Git.open(copyContainer.toFile());
-		}
-		repositoryUpdater.accept(copyContainer);
-		copy.add().addFilepattern(".").call();
-		copy.commit().setAuthor("CIPM", "").setMessage(commitMessage).call();
-		copy.getRepository().close();
-		copy.close();
 	}
 
 	@AfterEach
