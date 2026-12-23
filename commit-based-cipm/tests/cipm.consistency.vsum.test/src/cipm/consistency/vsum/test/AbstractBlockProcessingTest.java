@@ -24,8 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.palladiosimulator.pcm.repository.Repository;
 
 import cipm.consistency.bridge.monitoring.records.PCMContextRecord;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 import cipm.consistency.cpr.measurementshelper.MeasurementsHelper;
+import cipm.consistency.cpr.measurementshelper.ValidationHelper;
+import cipm.consistency.cpr.measurementshelper.validation.InMemoryMonitoringDataSource;
+import cipm.consistency.cpr.measurementshelper.validation.ResourceDemandValidator;
 import cipm.consistency.measurements.InternalActionRecord;
 import cipm.consistency.measurements.MeasurementRecord;
 import cipm.consistency.measurements.reader.MeasurementsReaderException;
@@ -69,6 +73,34 @@ public abstract class AbstractBlockProcessingTest extends AbstractVsumIntegratio
     /** Additional verification after the main test flow. */
     protected void additionalVerification() { }
 
+    /**
+     * System property enabling the comparative self-validation of resource demand updates in the
+     * Reactions ({@code -Dcipm.validation.resourceDemand=true}). Requires the headless PCM simulator.
+     */
+    protected static final String RESOURCE_DEMAND_VALIDATION_PROPERTY = "cipm.validation.resourceDemand";
+
+    /** @return whether resource demand updates are validated before they are applied */
+    protected boolean isResourceDemandValidationEnabled() {
+        return Boolean.getBoolean(RESOURCE_DEMAND_VALIDATION_PROPERTY);
+    }
+
+    /**
+     * Enables the comparative self-validation for the Reactions, validating against the monitoring
+     * records of this test (each validation only uses the records up to its validation time point).
+     *
+     * @return the validator, or {@code null} if disabled
+     */
+    private ResourceDemandValidator configureResourceDemandValidation(List<PCMContextRecord> records) {
+        if (!isResourceDemandValidationEnabled()) {
+            return null;
+        }
+        ResourceDemandValidator validator = new ResourceDemandValidator(new ValidationHelper(),
+            new InMemoryMonitoringDataSource(records));
+        MeasurementsHelper.setResourceDemandValidator(validator);
+        System.out.println("Comparative self-validation of resource demand updates ENABLED");
+        return validator;
+    }
+
     @Test
     public void testBlockProcessing() throws Exception {
         System.out.println("========================================");
@@ -88,6 +120,7 @@ public abstract class AbstractBlockProcessingTest extends AbstractVsumIntegratio
         }
         List<PCMContextRecord> pcmContextRecords = KiekerRecordHelper.readAllPCMContextRecords(monitoringDir);
         SelfValidationExecutor selfValidation = new SelfValidationExecutor(pcmContextRecords);
+        ResourceDemandValidator resourceDemandValidator = configureResourceDemandValidation(pcmContextRecords);
 
         long internalCount = allRecords.stream()
             .filter(r -> r instanceof InternalActionRecord).count();
@@ -186,6 +219,11 @@ public abstract class AbstractBlockProcessingTest extends AbstractVsumIntegratio
         selfValidation.validate(this.pcmFacade.getInMemoryPCM(), totalRecordsProcessed);
         selfValidation.saveResults(getTestResultsPath().resolve("self-validation.json"));
         performanceData.saveData(getTestResultsPath().resolve("record-propagation-performance.json"));
+        if (resourceDemandValidator != null) {
+            new JsonMapper().writeValue(
+                getTestResultsPath().resolve("resource-demand-validation.json").toFile(),
+                resourceDemandValidator.getHistory());
+        }
 
         // Step 6: Print results
         System.out.println("========================================");
