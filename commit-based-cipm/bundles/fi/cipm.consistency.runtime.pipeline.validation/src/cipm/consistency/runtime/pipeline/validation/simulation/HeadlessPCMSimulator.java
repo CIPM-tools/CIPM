@@ -1,6 +1,8 @@
 package cipm.consistency.runtime.pipeline.validation.simulation;
 
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import org.pcm.headless.api.client.ISimulationResultListener;
@@ -36,12 +38,23 @@ public class HeadlessPCMSimulator implements IPCMSimulator {
 	}
 
 	@Override
-	public void simulate(InMemoryPCM pcm, String name, ISimulationResultListener listener) {
+	public void simulate(InMemoryPCM pcm, String name, ISimulationResultListener resultListener) {
+		// The listener is notified exactly once. Failures before the simulation is started are reported
+		// with a null result; otherwise simulateBlocking() would wait forever.
+		AtomicBoolean notified = new AtomicBoolean(false);
+		ISimulationResultListener listener = res -> {
+			if (notified.compareAndSet(false, true)) {
+				resultListener.onResult(res);
+			}
+		};
 		try {
 			// set properties
 			SimulationClient simulationClient = client.prepareSimulation();
-			
-			if (simulationClient != null) {
+
+			if (simulationClient == null) {
+				log.warning("Could not prepare simulation '" + name + "' (headless simulator unreachable?).");
+				listener.onResult(null);
+			} else {
 				var headlessSimConfig = new HeadlessSimulationConfig();
 				headlessSimConfig.setType(ESimulationType.SIMUCOM);
 				headlessSimConfig.setExperimentName(name);
@@ -65,6 +78,7 @@ public class HeadlessPCMSimulator implements IPCMSimulator {
 			}
 		} catch (Exception e) {
 			e.printStackTrace();
+			listener.onResult(null);
 		}
 	}
 
@@ -80,8 +94,13 @@ public class HeadlessPCMSimulator implements IPCMSimulator {
 		});
 
 		try {
-			signal.await();
+			// Bounded wait: executeSimulation() does not notify the listener if starting the simulation fails.
+			// Its own polling timeout is TIMEOUT_VFL * 20, so this only ends waits that can never complete.
+			if (!signal.await(TIMEOUT_VFL * 21, TimeUnit.MILLISECONDS)) {
+				log.warning("Simulation '" + name + "' did not deliver results in time.");
+			}
 		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
 			log.warning("Thread interrupted while waiting on the simulation restults.");
 		}
 
