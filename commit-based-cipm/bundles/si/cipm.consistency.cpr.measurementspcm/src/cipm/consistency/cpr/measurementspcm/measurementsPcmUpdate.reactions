@@ -1,6 +1,5 @@
 import org.palladiosimulator.pcm.repository.RepositoryPackage
 import cipm.consistency.measurements.MeasurementsPackage
-import cipm.consistency.base.shared.pcm.InMemoryPCM
 import org.palladiosimulator.pcm.allocation.AllocationPackage
 import org.palladiosimulator.pcm.usagemodel.UsagemodelPackage
 
@@ -129,30 +128,40 @@ routine createInternalActionCorrespondenceAndUpdate(measurements::InternalAction
 	}
 }
 
+// Comparative self-validation of resource demand updates (author: Manar Mazkatli).
+// Only active if a ResourceDemandValidator is configured in MeasurementsHelper:
+// 1. keep the accepted (old) resource demand, 2. estimate the candidate, 3./4. simulate independent PCM
+// copies with the old and the candidate value, 5. compare both against the monitoring data up to the
+// record's exit time (KS, WS), 6./7. write the candidate into the PCM only if it is more accurate.
+// The PCM models are retrieved optionally: missing Allocation/UsageModel correspondences do not abort
+// the routine; the validation then rejects the update (validation enabled) or it is applied (disabled).
 routine updateInternalActionResourceDemand(measurements::InternalActionRecord actionRecord, pcm::InternalAction internalAction) {
 	match {
-		val repository = retrieve pcm::Repository corresponding to RepositoryPackage.Literals.REPOSITORY
-		val allocation = retrieve pcm::Allocation corresponding to AllocationPackage.Literals.ALLOCATION
-		val usageModel = retrieve pcm::UsageModel corresponding to UsagemodelPackage.Literals.USAGE_MODEL
+		val repository = retrieve optional pcm::Repository corresponding to RepositoryPackage.Literals.REPOSITORY
+		val allocation = retrieve optional pcm::Allocation corresponding to AllocationPackage.Literals.ALLOCATION
+		val usageModel = retrieve optional pcm::UsageModel corresponding to UsagemodelPackage.Literals.USAGE_MODEL
 	}
 	update {
+		// Estimate the candidate resource demand (the PCM is not modified yet)
 		val rd = cipm.consistency.cpr.measurementshelper.MeasurementsHelper.analyse(actionRecord)
 
 		// Check if the strategy provides a rich specification (e.g. DoublePMF StoEx)
 		val specFromHelper = cipm.consistency.cpr.measurementshelper.MeasurementsHelper.getResourceDemandSpecification(actionRecord.internalActionID)
 		// rd is in nanoseconds; PCM resource demands are in milliseconds
 		val newSpec = if (specFromHelper !== null) specFromHelper else cipm.consistency.cpr.measurementshelper.ResourceDemandUnits.toPcmSpecification(rd)
-		
-		val memoryPcm = new InMemoryPCM(repository, allocation.system_Allocation, usageModel, allocation, allocation.targetResourceEnvironment_Allocation);
-		cipm.consistency.cpr.measurementshelper.MeasurementsHelper.validate(actionRecord, memoryPcm)
-		
-		// Update the resource demand specification
-		if (!internalAction.resourceDemand_Action.empty) {
-			val resourceDemand = internalAction.resourceDemand_Action.get(0)
-			if (resourceDemand.specification_ParametericResourceDemand !== null) {
-				val oldSpec = resourceDemand.specification_ParametericResourceDemand.specification
-				resourceDemand.specification_ParametericResourceDemand.specification = newSpec
+
+		// Currently accepted resource demand; null if the action has no specified resource demand
+		val oldSpec = cipm.consistency.cpr.measurementshelper.validation.ResourceDemandAccess.getSpecification(internalAction)
+		if (oldSpec !== null) {
+			val validationPcm = cipm.consistency.cpr.measurementshelper.MeasurementsHelper.createValidationPcm(
+				repository.orElse(null), allocation.orElse(null), usageModel.orElse(null))
+			if (cipm.consistency.cpr.measurementshelper.MeasurementsHelper.isResourceDemandValidationEnabled() && validationPcm === null) {
+				logger.warn("Self-validation of InternalAction [" + internalAction.id + "] not possible: Repository, Allocation or UsageModel correspondence missing - keeping " + oldSpec)
+			}
+			if (cipm.consistency.cpr.measurementshelper.MeasurementsHelper.updateResourceDemand(actionRecord, internalAction, newSpec, validationPcm)) {
 				logger.info("UPDATED InternalAction [" + internalAction.id + "] '" + internalAction.entityName + "': resource demand " + oldSpec + " -> " + newSpec)
+			} else {
+				logger.info("KEPT InternalAction [" + internalAction.id + "] '" + internalAction.entityName + "': resource demand " + oldSpec + " (candidate " + newSpec + " rejected)")
 			}
 		}
 	}
