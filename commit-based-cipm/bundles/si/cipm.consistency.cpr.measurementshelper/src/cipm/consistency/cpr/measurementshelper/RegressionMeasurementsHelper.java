@@ -252,7 +252,8 @@ public class RegressionMeasurementsHelper implements IMeasurementsHelper {
     // ===============================
 
     /**
-     * Returns the smoothed estimate as a resource demand specification string.
+     * Returns the smoothed estimate as a resource demand specification string in the PCM time unit
+     * (milliseconds, see {@link ResourceDemandUnits}).
      *
      * @param actionId the action identifier
      * @return the smoothed estimate as a string, or null if no data
@@ -263,7 +264,7 @@ public class RegressionMeasurementsHelper implements IMeasurementsHelper {
         if (estimate == null || Double.isNaN(estimate)) {
             return null;
         }
-        return String.valueOf(Math.round(estimate));
+        return ResourceDemandUnits.toPcmSpecification(estimate);
     }
 
     // ===============================

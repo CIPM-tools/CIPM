@@ -140,7 +140,8 @@ routine updateInternalActionResourceDemand(measurements::InternalActionRecord ac
 
 		// Check if the strategy provides a rich specification (e.g. DoublePMF StoEx)
 		val specFromHelper = cipm.consistency.cpr.measurementshelper.MeasurementsHelper.getResourceDemandSpecification(actionRecord.internalActionID)
-		val newSpec = if (specFromHelper !== null) specFromHelper else String.valueOf(rd)
+		// rd is in nanoseconds; PCM resource demands are in milliseconds
+		val newSpec = if (specFromHelper !== null) specFromHelper else cipm.consistency.cpr.measurementshelper.ResourceDemandUnits.toPcmSpecification(rd)
 		
 		val memoryPcm = new InMemoryPCM(repository, allocation.system_Allocation, usageModel, allocation, allocation.targetResourceEnvironment_Allocation);
 		cipm.consistency.cpr.measurementshelper.MeasurementsHelper.validate(actionRecord, memoryPcm)

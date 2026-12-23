@@ -355,7 +355,8 @@ public class PMFMeasurementsHelper implements IMeasurementsHelper {
      * for a specific action.
      *
      * <p>Format: {@code DoublePMF[(value1;prob1)(value2;prob2)...]}
-     * where values are in nanoseconds (same unit as response times).</p>
+     * where values are in the PCM time unit (milliseconds, see {@link ResourceDemandUnits}); the PMF
+     * itself is kept in nanoseconds.</p>
      *
      * @param actionId the action identifier
      * @return the PMF as a PCM StoEx string, or null if no data
@@ -374,9 +375,9 @@ public class PMFMeasurementsHelper implements IMeasurementsHelper {
 
         StringBuilder sb = new StringBuilder("DoublePMF[");
         for (Map.Entry<Long, Integer> entry : pmf.entrySet()) {
-            double value = entry.getKey().doubleValue();
+            String value = ResourceDemandUnits.toPcmSpecification(entry.getKey().doubleValue());
             double probability = (double) entry.getValue() / total;
-            sb.append(String.format(Locale.US, "(%.1f;%.6f)", value, probability));
+            sb.append(String.format(Locale.US, "(%s;%.6f)", value, probability));
         }
         sb.append("]");
 
