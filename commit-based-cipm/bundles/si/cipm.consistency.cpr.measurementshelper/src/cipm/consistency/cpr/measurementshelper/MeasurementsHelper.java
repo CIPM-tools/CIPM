@@ -2,7 +2,15 @@ package cipm.consistency.cpr.measurementshelper;
 
 import java.util.List;
 
+import org.palladiosimulator.pcm.allocation.Allocation;
+import org.palladiosimulator.pcm.repository.Repository;
+import org.palladiosimulator.pcm.seff.InternalAction;
+import org.palladiosimulator.pcm.usagemodel.UsageModel;
+
 import cipm.consistency.base.shared.pcm.InMemoryPCM;
+import cipm.consistency.cpr.measurementshelper.validation.ResourceDemandAccess;
+import cipm.consistency.cpr.measurementshelper.validation.ResourceDemandValidationResult;
+import cipm.consistency.cpr.measurementshelper.validation.ResourceDemandValidator;
 import cipm.consistency.measurements.BranchActionRecord;
 import cipm.consistency.measurements.InternalActionRecord;
 import cipm.consistency.measurements.LoopActionRecord;
@@ -24,12 +32,17 @@ import cipm.consistency.measurements.MeasurementsBlock;
  * cipm.consistency.cpr.measurementshelper.MeasurementsHelper.analyse(actionRecord)
  * </pre>
  * </p>
+ *
+ * @author Manar Mazkatli
  */
 public final class MeasurementsHelper {
     /** The delegate implementation. */
     private static IMeasurementsHelper delegate = new WindowSlidingMeasurementsHelper();
     
     private static boolean wasTriggered = false;
+
+    /** Comparative self-validation of resource demand updates; {@code null} = disabled (default). */
+    private static ResourceDemandValidator resourceDemandValidator = null;
 
     private MeasurementsHelper() {
         // Utility class
@@ -61,10 +74,12 @@ public final class MeasurementsHelper {
     }
 
     /**
-     * Resets to the default implementation (WindowSlidingMeasurementsHelper).
+     * Resets to the default implementation (WindowSlidingMeasurementsHelper) and disables the
+     * comparative self-validation of resource demand updates.
      */
     public static void resetToDefault() {
         delegate = new WindowSlidingMeasurementsHelper();
+        resourceDemandValidator = null;
     }
 
     /**
@@ -281,8 +296,91 @@ public final class MeasurementsHelper {
     public static String getResourceDemandSpecification(String actionId) {
         return delegate.getResourceDemandSpecification(actionId);
     }
-    
+
     public static boolean validate(InternalActionRecord record, InMemoryPCM pcm) {
     	return delegate.validate(record, pcm);
+    }
+
+    // ===============================
+    // Comparative Self-Validation of Resource Demand Updates
+    // ===============================
+
+    /**
+     * Enables the comparative self-validation of resource demand updates.
+     *
+     * @param validator the validator, or {@code null} to disable the validation (every estimated resource
+     *            demand is applied, which is the behavior without self-validation)
+     */
+    public static void setResourceDemandValidator(ResourceDemandValidator validator) {
+        resourceDemandValidator = validator;
+    }
+
+    /**
+     * @return the configured validator, or {@code null} if the validation is disabled
+     */
+    public static ResourceDemandValidator getResourceDemandValidator() {
+        return resourceDemandValidator;
+    }
+
+    /**
+     * @return whether resource demand updates are validated before they are applied
+     */
+    public static boolean isResourceDemandValidationEnabled() {
+        return resourceDemandValidator != null;
+    }
+
+    /**
+     * Creates the PCM view used for the self-validation from the PCM models of the VSUM. The models are
+     * referenced, not copied; the validator copies them before simulating.
+     *
+     * @param repository the repository (may be {@code null})
+     * @param allocation the allocation, which also references the system and resource environment (may be
+     *            {@code null})
+     * @param usageModel the usage model (may be {@code null})
+     * @return the PCM, or {@code null} if a model is missing
+     */
+    public static InMemoryPCM createValidationPcm(Repository repository, Allocation allocation,
+            UsageModel usageModel) {
+        if (repository == null || allocation == null || usageModel == null
+                || allocation.getSystem_Allocation() == null
+                || allocation.getTargetResourceEnvironment_Allocation() == null) {
+            return null;
+        }
+        return new InMemoryPCM(repository, allocation.getSystem_Allocation(), usageModel, allocation,
+                allocation.getTargetResourceEnvironment_Allocation());
+    }
+
+    /**
+     * Applies a newly estimated resource demand to an internal action of the actual PCM, if allowed.
+     *
+     * <p>Without a configured validator, the candidate is always applied. With a validator, the
+     * currently accepted value is compared with the candidate by simulating both
+     * ({@link ResourceDemandValidator}); the actual PCM is only modified after the candidate was accepted.
+     * If the validation fails or cannot be executed (e.g. {@code pcm} is {@code null} because the
+     * allocation or usage model is missing), the accepted value is kept.</p>
+     *
+     * @param actionRecord the record that triggered the update (its exit time is the validation time point)
+     * @param internalAction the internal action of the actual PCM
+     * @param candidateSpecification the newly estimated resource demand specification
+     * @param pcm the actual PCM used for the validation (see {@link #createValidationPcm}); may be {@code null}
+     * @return {@code true} if the actual PCM was updated with the candidate
+     */
+    public static boolean updateResourceDemand(InternalActionRecord actionRecord, InternalAction internalAction,
+            String candidateSpecification, InMemoryPCM pcm) {
+        String oldSpecification = ResourceDemandAccess.getSpecification(internalAction);
+        if (oldSpecification == null || candidateSpecification == null) {
+            // no (specified) resource demand to update
+            return false;
+        }
+
+        ResourceDemandValidator validator = resourceDemandValidator;
+        if (validator != null) {
+            ResourceDemandValidationResult result = validator.validate(pcm, internalAction.getId(),
+                    oldSpecification, candidateSpecification, actionRecord.getExitTime());
+            if (!result.isAccepted()) {
+                return false;
+            }
+        }
+        return ResourceDemandAccess.setSpecification(internalAction, candidateSpecification);
     }
 }

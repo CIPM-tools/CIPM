@@ -9,5 +9,7 @@ Bundle-RequiredExecutionEnvironment: JavaSE-11
 Require-Bundle: cipm.consistency.measurements,
  cipm.consistency.base.shared,
  cipm.consistency.runtime.pipeline.validation,
+ org.pcm.headless.shared,
  org.palladiosimulator.pcm
-Export-Package: cipm.consistency.cpr.measurementshelper
+Export-Package: cipm.consistency.cpr.measurementshelper,
+ cipm.consistency.cpr.measurementshelper.validation
