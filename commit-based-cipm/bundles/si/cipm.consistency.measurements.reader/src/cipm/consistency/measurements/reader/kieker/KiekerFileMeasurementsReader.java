@@ -13,6 +13,7 @@
 package cipm.consistency.measurements.reader.kieker;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -96,6 +97,31 @@ public class KiekerFileMeasurementsReader implements MeasurementsReader {
         return kiekerMap.exists();
     }
     
+    /**
+     * Returns a path to the source directory that Kieker can open. Kieker reduces the leading double slash of
+     * UNC paths (e.g., \\wsl.localhost\Ubuntu\...) to a single one and then silently reads no records. Such
+     * paths are therefore passed relative to the working directory.
+     */
+    private static String toKiekerPath(String source) throws MeasurementsReaderException {
+        if (isReadableByKieker(source)) {
+            return source;
+        }
+        try {
+            String relative = Path.of("").toAbsolutePath().relativize(Path.of(source).toAbsolutePath().normalize())
+                .toString();
+            if (isReadableByKieker(relative)) {
+                return relative;
+            }
+        } catch (IllegalArgumentException e) {
+            LOGGER.debug("No relative path to: " + source);
+        }
+        throw new MeasurementsReaderException("Kieker cannot open the monitoring directory: " + source);
+    }
+
+    private static boolean isReadableByKieker(String path) {
+        return new File(Configuration.convertToPath(path)).isDirectory();
+    }
+
     private <TResultType> List<TResultType> readAndConvertRecords(String source, Function<IMonitoringRecord, TResultType> converter) throws MeasurementsReaderException {
         LOGGER.debug("Reading Kieker measurements from directory: " + source);
 
@@ -107,7 +133,7 @@ public class KiekerFileMeasurementsReader implements MeasurementsReader {
 
             // Set file system monitoring log input directory for our analysis
             final Configuration fsReaderConfig = new Configuration();
-            fsReaderConfig.setProperty(FSReader.CONFIG_PROPERTY_NAME_INPUTDIRS, source);
+            fsReaderConfig.setProperty(FSReader.CONFIG_PROPERTY_NAME_INPUTDIRS, toKiekerPath(source));
             final FSReader reader = new FSReader(fsReaderConfig, analysisInstance);
 
             // Create filter to collect records
